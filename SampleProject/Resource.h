@@ -2,7 +2,7 @@
 // Microsoft Visual C++ generated include file.
 // Used by ListExSample.rc
 //
-#define IDD_LISTEXSAMPLE_DIALOG         102
+#define IDD_LISTEX_SAMPLE               102
 #define IDR_MAINFRAME                   128
 #define IDI_TEST                        131
 #define IDC_LISTEX                      1000

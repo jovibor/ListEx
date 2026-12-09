@@ -21,6 +21,8 @@ public:
 	CListExSampleDlg(CWnd* pParent = nullptr);
 protected:
 	void DoDataExchange(CDataExchange* pDX)override;
+	auto OnDPIChanged(WPARAM wParam, LPARAM lParam) -> LRESULT;
+	auto OnGetDPIScaledSize(WPARAM wParam, LPARAM lParam) -> LRESULT;
 	BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult)override;
 	BOOL OnInitDialog()override;
 	afx_msg void OnPaint();

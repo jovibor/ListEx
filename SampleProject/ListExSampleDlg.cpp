@@ -14,6 +14,8 @@ constexpr auto g_iDataSize { 30 };
 constexpr auto IDC_LIST_MENU_HDR_BEGIN = 0x5;
 
 BEGIN_MESSAGE_MAP(CListExSampleDlg, CDialogEx)
+	ON_MESSAGE(WM_DPICHANGED, &CListExSampleDlg::OnDPIChanged)
+	ON_MESSAGE(WM_GETDPISCALEDSIZE, &CListExSampleDlg::OnGetDPIScaledSize)
 	ON_WM_PAINT()
 	ON_WM_QUERYDRAGICON()
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_LISTEX, &CListExSampleDlg::OnListGetDispInfo)
@@ -30,13 +32,26 @@ BEGIN_MESSAGE_MAP(CListExSampleDlg, CDialogEx)
 	ON_WM_MEASUREITEM()
 END_MESSAGE_MAP()
 
-CListExSampleDlg::CListExSampleDlg(CWnd* pParent /*=nullptr*/)
-	: CDialogEx(IDD_LISTEXSAMPLE_DIALOG, pParent) {
+CListExSampleDlg::CListExSampleDlg(CWnd* pParent /*=nullptr*/) : CDialogEx(IDD_LISTEX_SAMPLE, pParent) {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 }
 
 void CListExSampleDlg::DoDataExchange(CDataExchange* pDX) {
 	CDialogEx::DoDataExchange(pDX);
+}
+
+auto CListExSampleDlg::OnDPIChanged([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)->LRESULT {
+	const auto ret = CDialogEx::Default();
+	EnableDynamicLayout(TRUE);
+	LoadDynamicLayoutResource(MAKEINTRESOURCEW(IDD_LISTEX_SAMPLE));
+	GetDynamicLayout()->SetMinSize({ 0, 0 });
+
+	return ret;
+}
+
+auto CListExSampleDlg::OnGetDPIScaledSize([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)->LRESULT {
+	EnableDynamicLayout(FALSE);
+	return CDialogEx::Default();
 }
 
 BOOL CListExSampleDlg::OnInitDialog() {
@@ -127,11 +142,13 @@ BOOL CListExSampleDlg::OnInitDialog() {
 	m_stImgList.Create(16, 16, ILC_COLOR | ILC_MASK, 0, 1);
 	m_stImgList.Add(static_cast<HICON>(LoadImageW(AfxGetInstanceHandle(), MAKEINTRESOURCEW(IDI_TEST),
 		IMAGE_ICON, 0, 0, LR_DEFAULTCOLOR)));
-	m_MyList.SetImageList(m_stImgList.m_hImageList, LVSIL_NORMAL);
+	m_MyList.SetImageList(m_stImgList.m_hImageList, LVSIL_SMALL);
 	m_MyList.SetHdrImageList(m_stImgList);
 
 	LISTEXHDRICON stHdrIcon { .pt { .x = 4, .y = 4 }, .iIndex = 0 };
 	m_MyList.SetHdrColumnIcon(0, stHdrIcon);
+
+	GetDynamicLayout()->SetMinSize({ 0, 0 });
 
 	return TRUE;
 }
@@ -302,7 +319,7 @@ void CListExSampleDlg::OnListHdrRClick(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) 
 
 void CListExSampleDlg::OnListLinkClick(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	const auto pLLI = reinterpret_cast<PLISTEXLINKINFO>(pNMHDR);
-	MessageBoxW(pLLI->pwszText);
+	MessageBoxW(pLLI->wstrLinkText.data());
 }
 
 void CListExSampleDlg::OnListLClick(NMHDR* /*pNMHDR*/, LRESULT* /*pResult*/) {
