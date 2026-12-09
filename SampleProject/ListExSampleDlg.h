@@ -27,7 +27,6 @@ protected:
 	BOOL OnInitDialog()override;
 	afx_msg void OnPaint();
 	virtual BOOL OnCommand(WPARAM wParam, LPARAM lParam);
-	afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
 	virtual void OnOK();
 	afx_msg HCURSOR OnQueryDragIcon();
 	afx_msg void OnListEditBegin(NMHDR* pNMHDR, LRESULT* pResult);
@@ -40,7 +39,6 @@ protected:
 	afx_msg void OnListLinkClick(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListLClick(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListSetData(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
 	void SortVecData();
 	DECLARE_MESSAGE_MAP();
 protected:

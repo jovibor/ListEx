@@ -28,8 +28,6 @@ BEGIN_MESSAGE_MAP(CListExSampleDlg, CDialogEx)
 	ON_NOTIFY(LISTEX_MSG_HDRRBTNUP, IDC_LISTEX, &CListExSampleDlg::OnListHdrRClick)
 	ON_NOTIFY(LISTEX_MSG_LINKCLICK, IDC_LISTEX, &CListExSampleDlg::OnListLinkClick)
 	ON_NOTIFY(LISTEX_MSG_SETDATA, IDC_LISTEX, &CListExSampleDlg::OnListSetData)
-	ON_WM_DRAWITEM()
-	ON_WM_MEASUREITEM()
 END_MESSAGE_MAP()
 
 CListExSampleDlg::CListExSampleDlg(CWnd* pParent /*=nullptr*/) : CDialogEx(IDD_LISTEX_SAMPLE, pParent) {
@@ -198,15 +196,6 @@ BOOL CListExSampleDlg::OnCommand(WPARAM wParam, LPARAM lParam) {
 	return CDialogEx::OnCommand(wParam, lParam);
 }
 
-void CListExSampleDlg::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct) {
-	if (nIDCtl == IDC_LISTEX) {
-		m_MyList.DrawItem(lpDrawItemStruct);
-		return;
-	}
-
-	CDialogEx::OnDrawItem(nIDCtl, lpDrawItemStruct);
-}
-
 BOOL CListExSampleDlg::OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) {
 	const auto pNMI = reinterpret_cast<LPNMITEMACTIVATE>(lParam);
 
@@ -333,26 +322,17 @@ void CListExSampleDlg::OnListSetData(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 
 	switch (pLDI->iSubItem) {
 	case 0:
-		ref.wstr0 = pLDI->pwszData;
+		ref.wstr0 = pLDI->wstrData;
 		break;
 	case 1:
-		ref.wstr1 = pLDI->pwszData;
+		ref.wstr1 = pLDI->wstrData;
 		break;
 	case 2:
-		ref.wstr2 = pLDI->pwszData;
+		ref.wstr2 = pLDI->wstrData;
 		break;
 	default:
 		break;
 	}
-}
-
-void CListExSampleDlg::OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct) {
-	if (nIDCtl == IDC_LISTEX) {
-		m_MyList.MeasureItem(lpMeasureItemStruct);
-		return;
-	}
-
-	CDialogEx::OnMeasureItem(nIDCtl, lpMeasureItemStruct);
 }
 
 void CListExSampleDlg::SortVecData() {

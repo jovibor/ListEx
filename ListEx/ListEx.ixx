@@ -320,12 +320,12 @@ export namespace LISTEX { //Public interface and structs.
 	* LISTEXDATAINFO - struct for the LISTEX_MSG_SETDATA message.   *
 	****************************************************************/
 	struct LISTEXDATAINFO {
-		NMHDR  hdr { };
-		int    iItem { };
-		int    iSubItem { };
-		HWND   hWndEdit { };        //Handle of the edit box control.
-		LPWSTR pwszData { };        //Text that is set, or is about to be set in case of LISTEX_MSG_EDITBEFORETEXT.
-		bool   fAllowEdit { true }; //Allow cell editing or not, in case of LISTEX_MSG_EDITBEGIN.
+		NMHDR        hdr { };
+		int          iItem { };
+		int          iSubItem { };
+		HWND         hWndEdit { }; //Handle of the edit box control.
+		std::wstring wstrData;     //Text that is set, or is about to be set in case of LISTEX_MSG_EDITBEFORETEXT.
+		bool         fAllowEdit { true }; //Allow cell editing or not, in case of LISTEX_MSG_EDITBEGIN.
 	};
 	using PLISTEXDATAINFO = LISTEXDATAINFO*;
 
@@ -1414,14 +1414,13 @@ namespace LISTEX {
 		bool DeleteAllItems();
 		bool DeleteColumn(int iIndex);
 		bool DeleteItem(int iItem);
-		void DrawItem(LPDRAWITEMSTRUCT pDIS);
 		bool EnsureVisible(int iItem, bool fPartialOK)const;
 		[[nodiscard]] auto GetColors()const -> const LISTEXCOLORS&;
 		bool GetColumn(int iColumn, LVCOLUMNW* pColumn)const;
 		[[nodiscard]] auto GetColumnSortMode(int iColumn)const -> EListExSortMode;
-		[[nodiscard]] int GetColumnWidth(int iCol)const;
-		[[nodiscard]] int GetCountPerPage()const;
-		[[nodiscard]] int GetDlgCtrlID()const;
+		[[nodiscard]] auto GetColumnWidth(int iCol)const -> int;
+		[[nodiscard]] auto GetCountPerPage()const -> int;
+		[[nodiscard]] auto GetDlgCtrlID()const -> std::uint32_t;
 		[[nodiscard]] auto GetExtendedStyle()const -> DWORD;
 		[[nodiscard]] auto GetFont()const -> LOGFONTW;
 		[[nodiscard]] auto GetHeaderCtrl() -> CListExHdr& { return m_Hdr; }
@@ -1454,7 +1453,6 @@ namespace LISTEX {
 		[[nodiscard]] bool IsColumnSortable(int iColumn);
 		[[nodiscard]] auto MapIndexToID(UINT uIndex)const -> UINT;
 		[[nodiscard]] auto MapIDToIndex(UINT uID)const -> UINT;
-		void MeasureItem(LPMEASUREITEMSTRUCT pMIS);
 		auto ProcessMsg(const MSG& msg) -> LRESULT;
 		void RedrawWindow()const;
 		void ResetSort(); //Reset all the sort by any column to its default state.
@@ -1489,6 +1487,7 @@ namespace LISTEX {
 		using SpanWchar = std::span<wchar_t>; //Mutable span of wchar_t.
 		struct ITEMDATA;
 		struct PARSEPARAMS;
+		void DrawItem(LPDRAWITEMSTRUCT pDIS);
 		bool EditInPlaceShow(bool fShow = true);
 		[[nodiscard]] auto GetCellRect(int iItem, int iSubItem)const -> GDIUT::CRect;
 		[[nodiscard]] long GetFontSizeInPixels()const;
@@ -1501,6 +1500,7 @@ namespace LISTEX {
 		[[nodiscard]] auto GetItemTextImpl(int iItem, int iSubItem, SpanWchar spn)const -> std::wstring_view;
 		[[nodiscard]] auto GetTooltip(int iItem, int iSubItem)const -> std::optional<LISTEXTTDATA>;
 		[[nodiscard]] bool IsWindow()const;
+		void MeasureItem(LPMEASUREITEMSTRUCT pMIS);
 		void OnEditInPlaceEnterPressed();
 		void OnEditInPlaceKillFocus();
 		void OnNotifyEditInPlace(NMHDR* pNMHDR);
@@ -1530,8 +1530,10 @@ namespace LISTEX {
 		auto WMTimer(const MSG& msg) -> LRESULT;
 		auto WMVScroll(const MSG& msg) -> LRESULT;
 		static auto CALLBACK SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-					UINT_PTR uIDSubclass, DWORD_PTR dwRefData)->LRESULT;
+			UINT_PTR uIDSubclass, DWORD_PTR dwRefData)->LRESULT;
 		static auto CALLBACK EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
+			UINT_PTR uIDSubclass, DWORD_PTR dwRefData)->LRESULT;
+		static auto CALLBACK ParentSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
 			UINT_PTR uIDSubclass, DWORD_PTR dwRefData)->LRESULT;
 	private:
 		static constexpr ULONG_PTR s_uIDTTTCellActivate { 0x01 }; //Cell tool-tip activate-timer ID.
@@ -1547,6 +1549,7 @@ namespace LISTEX {
 		std::vector<ITEMDATA> m_vecItemData; //Reusable buffer for ParseItemData.
 		GDIUT::CBackBufferDC m_BackBuf;
 		HWND m_hWnd { };                   //Main window.
+		HWND m_hWndParent { };
 		HWND m_hWndTTCell { };             //Tooltip window for cells.
 		HWND m_hWndTTLink { };             //Tooltip window for links.
 		HWND m_hWndTTRow { };              //Tooltip window for rows, in the m_fHighLatency mode.
@@ -1623,6 +1626,9 @@ bool CListEx::Create(const LISTEXCREATE& lcs) {
 	assert(!IsCreated());
 	if (IsCreated()) { return false; }
 
+	assert(::IsWindow(lcs.hWndParent));
+	if (::IsWindow(lcs.hWndParent) == FALSE) { return false; };
+
 	//Header subclassing is available only in the LVS_REPORT mode.
 	auto dwStyle = lcs.dwStyle | WS_CHILD | LVS_REPORT | LVS_OWNERDRAWFIXED;
 	if (lcs.fDialogCtrl) {
@@ -1646,6 +1652,14 @@ bool CListEx::Create(const LISTEXCREATE& lcs) {
 	}
 
 	if (::SetWindowSubclass(m_hWnd, SubclassProc, reinterpret_cast<UINT_PTR>(this), 0) == FALSE) {
+		assert(false);
+		return false;
+	}
+
+	//Subclassing the parent window to intercept all WM_DRAWITEM and WM_MEASUREITEM messages for this control.
+	//Exempting the parent window from having to manually call handlers for these messages.
+	m_hWndParent = lcs.hWndParent;
+	if (::SetWindowSubclass(m_hWndParent, ParentSubclassProc, reinterpret_cast<UINT_PTR>(this), 0) == FALSE) {
 		assert(false);
 		return false;
 	}
@@ -1780,127 +1794,6 @@ bool CListEx::DeleteItem(int iItem) {
 	return ::SendMessageW(m_hWnd, LVM_DELETEITEM, iItem, 0L) != 0;
 }
 
-void CListEx::DrawItem(LPDRAWITEMSTRUCT pDIS) {
-	if (!IsCreated() || pDIS->hwndItem != m_hWnd)
-		return;
-
-	const auto iItem = static_cast<int>(pDIS->itemID);
-
-	switch (pDIS->itemAction) {
-	case ODA_SELECT:
-	case ODA_DRAWENTIRE:
-	{
-		const GDIUT::CDC cdc(pDIS->hDC);
-		const auto clrBkCurrRow = (iItem % 2) ? m_stColors.clrListBkEven : m_stColors.clrListBkOdd;
-		const auto& hdr = GetHeaderCtrl();
-		const auto iColumns = hdr.GetItemCount();
-
-		//Compute vertical text offset to center text cleanly inside the row at any DPI.
-		auto hFntCurr = m_hFntList;
-		cdc.SelectObject(hFntCurr);
-		TEXTMETRICW tm { };
-		cdc.GetTextMetricsW(&tm);
-		const auto iRowHeight = pDIS->rcItem.bottom - pDIS->rcItem.top;
-		const auto iTextIndentTop = (std::max)(0L, (iRowHeight - tm.tmHeight) / 2);
-		const auto iLastVisibleCol = hdr.GetLastVisibleColumn();
-
-		if (m_dwGridWidth > 0) {
-			cdc.SelectObject(m_hPenGrid);
-		}
-
-		wchar_t buff[s_u32CacheSizeWchars];
-		COLORREF clrTextCurr { CLR_INVALID };
-		for (auto iSubitem = 0; iSubitem < iColumns; ++iSubitem) {
-			if (hdr.IsColumnHidden(iSubitem)) {
-				continue;
-			}
-
-			COLORREF clrText;
-			COLORREF clrBk;
-			COLORREF clrTextLink;
-
-			//Colors depending on if subitem is selected or not.
-			if (m_fFullRowSelect && (pDIS->itemState & ODS_SELECTED)) {
-				clrText = m_stColors.clrListTextSel;
-				clrBk = m_stColors.clrListBkSel;
-				clrTextLink = m_stColors.clrListTextLinkSel;
-			}
-			else {
-				if (const auto optClr = GetCustomColor(iItem, iSubitem); optClr) {
-					//Check for default colors (CLR_INVALID).
-					clrText = optClr->clrText == CLR_INVALID ? m_stColors.clrListText : optClr->clrText;
-					clrBk = optClr->clrBk == CLR_INVALID ? clrBkCurrRow : optClr->clrBk;
-				}
-				else {
-					clrText = m_stColors.clrListText;
-					clrBk = clrBkCurrRow;
-				}
-				clrTextLink = m_stColors.clrListTextLink;
-			}
-
-			GDIUT::CRect rcSubItemBounds = GetCellRect(iItem, iSubitem);
-			cdc.FillSolidRect(rcSubItemBounds, clrBk);
-
-			for (const auto& id : ParseItemData({ .spnBuff { buff }, .hDC { pDIS->hDC },
-				.pRcBounds { &rcSubItemBounds }, .iItem { iItem }, .iSubItem { iSubitem } })) {
-				if (id.iIconIndex > -1) {
-					::ImageList_DrawEx(m_hImgListSmall, id.iIconIndex, cdc,
-						id.rc.left, id.rc.top, 0, 0, CLR_NONE, CLR_NONE, ILD_NORMAL);
-					continue;
-				}
-
-				const auto clrDesired = id.fLink ? clrTextLink : clrText;
-				if (clrDesired != clrTextCurr) {
-					clrTextCurr = clrDesired;
-					cdc.SetTextColor(clrTextCurr);
-				}
-
-				const auto hFntDesired = (id.fLink && m_fLinkUnderline) ? m_hFntListUnderline : m_hFntList;
-				if (hFntDesired != hFntCurr) {
-					hFntCurr = hFntDesired;
-					cdc.SelectObject(hFntCurr);
-				}
-
-				::ExtTextOutW(cdc, id.rc.left, id.rc.top + iTextIndentTop,
-					ETO_CLIPPED, rcSubItemBounds, id.wsvText.data(), static_cast<UINT>(id.wsvText.size()), nullptr);
-			}
-
-			//Drawing subitem's grid lines.
-			//If the LVS_EX_GRIDLINES style is set lines are drawn automatically, but through the whole client rect.
-			if (m_dwGridWidth > 0) {
-				cdc.MoveTo(rcSubItemBounds.TopLeft());
-				cdc.LineTo(rcSubItemBounds.right, rcSubItemBounds.top);   //Top line.
-				cdc.MoveTo(rcSubItemBounds.TopLeft());
-				cdc.LineTo(rcSubItemBounds.left, rcSubItemBounds.bottom); //Left line.
-				cdc.MoveTo(rcSubItemBounds.left, rcSubItemBounds.bottom);
-				cdc.LineTo(rcSubItemBounds.BottomRight());     //Bottom line.
-				if (iSubitem == iLastVisibleCol) { //Drawing the right line only for the last visible column.
-					rcSubItemBounds.right -= 1; //To overcome a glitch with the last line disappearing if resizing a header.
-					cdc.MoveTo(rcSubItemBounds.right, rcSubItemBounds.top);
-					cdc.LineTo(rcSubItemBounds.BottomRight()); //Right line.
-				}
-			}
-		}
-
-		//Draw the focus rect (marquee), for the whole item.
-		//It's not drawn if the LVS_EX_FULLROWSELECT style is set and the item is selected.
-		if ((pDIS->itemState & ODS_FOCUS) && (!m_fFullRowSelect || !(pDIS->itemState & ODS_SELECTED))) {
-			//This is a Boolean XOR (^) function, calling this function a second time 
-			//with the same rectangle removes the rectangle from the display.
-			//Foreground and background colors must be set to the black and white respectively.
-			//When the LVS_EX_GRIDLINES style is set, the bottom focus line becomes hidden for some reason.
-			cdc.SetTextColor(RGB(0, 0, 0));
-			cdc.SetBkColor(RGB(250, 250, 250));
-			const auto rcItem = GetItemRect(iItem, LVIR_BOUNDS);
-			cdc.DrawFocusRect(&rcItem);
-		}
-	}
-	break;
-	default:
-		break;
-	}
-}
-
 bool CListEx::EnsureVisible(int iItem, bool fPartialOK)const {
 	assert(IsCreated());
 	if (!IsCreated()) { return { }; }
@@ -1940,11 +1833,12 @@ auto CListEx::GetCountPerPage()const->int {
 	return static_cast<int>(::SendMessageW(m_hWnd, LVM_GETCOUNTPERPAGE, 0, 0));
 }
 
-auto CListEx::GetDlgCtrlID()const->int {
-	assert(IsCreated());
-	if (!IsCreated()) { return { }; }
+auto CListEx::GetDlgCtrlID()const -> std::uint32_t {
+	assert(IsWindow()); //IsWindow instead of IsCreated is deliberate.
+	if (!IsWindow()) { return 0; }
 
-	return ::GetDlgCtrlID(m_hWnd);
+	//This not worth caching, a call is vary tiny and fast.
+	return static_cast<std::uint32_t>(::GetDlgCtrlID(m_hWnd));
 }
 
 auto CListEx::GetExtendedStyle()const->DWORD {
@@ -2186,20 +2080,6 @@ auto CListEx::MapIDToIndex(UINT uID)const->UINT {
 	return static_cast<UINT>(::SendMessageW(m_hWnd, LVM_MAPIDTOINDEX, static_cast<WPARAM>(uID), 0));
 }
 
-void CListEx::MeasureItem(LPMEASUREITEMSTRUCT pMIS) {
-	if (!IsCreated() || pMIS->CtlID != static_cast<UINT>(GetDlgCtrlID()))
-		return;
-
-	//Set row height according to the current font's height.
-	const auto hDC = ::GetDC(m_hWnd);
-	const auto hOldFont = ::SelectObject(hDC, m_hFntList);
-	TEXTMETRICW tm;
-	::GetTextMetricsW(hDC, &tm);
-	::SelectObject(hDC, hOldFont);
-	::ReleaseDC(m_hWnd, hDC);
-	pMIS->itemHeight = tm.tmHeight + tm.tmExternalLeading + std::lround(2 * GetDPIScale());
-}
-
 auto CListEx::ProcessMsg(const MSG& msg)->LRESULT {
 	switch (msg.message) {
 	case LVM_SETEXTENDEDLISTVIEWSTYLE: return WMLVMSetExtendedListViewStyle(msg);
@@ -2307,7 +2187,7 @@ void CListEx::SetFont(const LOGFONTW& lf) {
 	m_hFntListUnderline = ::CreateFontIndirectW(&lfu);
 
 	RecalcMeasure();
-	Update(0);
+	RedrawWindow();
 
 	if (::IsWindow(m_hWndEditInPlace)) { //If m_hWndEditInPlace is active, ammend its rect.
 		GDIUT::CRect rcCell = GetCellRect(m_htiEdit.iItem, m_htiEdit.iSubItem);
@@ -2410,7 +2290,6 @@ void CListEx::SetHdrColumnColor(int iColumn, COLORREF clrBk, COLORREF clrText) {
 	if (!IsCreated()) { return; }
 
 	GetHeaderCtrl().SetColumnColor(iColumn, clrBk, clrText);
-	Update(0);
 	GetHeaderCtrl().RedrawWindow();
 }
 
@@ -2497,6 +2376,127 @@ int CALLBACK CListEx::DefCompareFunc(LPARAM lParam1, LPARAM lParam2, LPARAM lPar
 
 //CListEx private methods:
 
+void CListEx::DrawItem(LPDRAWITEMSTRUCT pDIS) {
+	if (!IsCreated() || pDIS->hwndItem != m_hWnd)
+		return;
+
+	const auto iItem = static_cast<int>(pDIS->itemID);
+
+	switch (pDIS->itemAction) {
+	case ODA_SELECT:
+	case ODA_DRAWENTIRE:
+	{
+		const GDIUT::CDC cdc(pDIS->hDC);
+		const auto clrBkCurrRow = (iItem % 2) ? m_stColors.clrListBkEven : m_stColors.clrListBkOdd;
+		const auto& hdr = GetHeaderCtrl();
+		const auto iColumns = hdr.GetItemCount();
+
+		//Compute vertical text offset to center text cleanly inside the row at any DPI.
+		auto hFntCurr = m_hFntList;
+		cdc.SelectObject(hFntCurr);
+		TEXTMETRICW tm { };
+		cdc.GetTextMetricsW(&tm);
+		const auto iRowHeight = pDIS->rcItem.bottom - pDIS->rcItem.top;
+		const auto iTextIndentTop = (std::max)(0L, (iRowHeight - tm.tmHeight) / 2);
+		const auto iLastVisibleCol = hdr.GetLastVisibleColumn();
+
+		if (m_dwGridWidth > 0) {
+			cdc.SelectObject(m_hPenGrid);
+		}
+
+		wchar_t buff[s_u32CacheSizeWchars];
+		COLORREF clrTextCurr { CLR_INVALID };
+		for (auto iSubItem = 0; iSubItem < iColumns; ++iSubItem) {
+			if (hdr.IsColumnHidden(iSubItem)) {
+				continue;
+			}
+
+			COLORREF clrText;
+			COLORREF clrBk;
+			COLORREF clrTextLink;
+
+			//Colors depending on if subitem is selected or not.
+			if (m_fFullRowSelect && (pDIS->itemState & ODS_SELECTED)) {
+				clrText = m_stColors.clrListTextSel;
+				clrBk = m_stColors.clrListBkSel;
+				clrTextLink = m_stColors.clrListTextLinkSel;
+			}
+			else {
+				if (const auto optClr = GetCustomColor(iItem, iSubItem); optClr) {
+					//Check for default colors (CLR_INVALID).
+					clrText = optClr->clrText == CLR_INVALID ? m_stColors.clrListText : optClr->clrText;
+					clrBk = optClr->clrBk == CLR_INVALID ? clrBkCurrRow : optClr->clrBk;
+				}
+				else {
+					clrText = m_stColors.clrListText;
+					clrBk = clrBkCurrRow;
+				}
+				clrTextLink = m_stColors.clrListTextLink;
+			}
+
+			GDIUT::CRect rcSubItemBounds = GetCellRect(iItem, iSubItem);
+			cdc.FillSolidRect(rcSubItemBounds, clrBk);
+
+			for (const auto& id : ParseItemData({ .spnBuff { buff }, .hDC { pDIS->hDC },
+				.pRcBounds { &rcSubItemBounds }, .iItem { iItem }, .iSubItem { iSubItem } })) {
+				if (id.iIconIndex > -1) {
+					::ImageList_DrawEx(m_hImgListSmall, id.iIconIndex, cdc,
+						id.rc.left, id.rc.top, 0, 0, CLR_NONE, CLR_NONE, ILD_NORMAL);
+					continue;
+				}
+
+				const auto clrDesired = id.fLink ? clrTextLink : clrText;
+				if (clrDesired != clrTextCurr) {
+					clrTextCurr = clrDesired;
+					cdc.SetTextColor(clrTextCurr);
+				}
+
+				const auto hFntDesired = (id.fLink && m_fLinkUnderline) ? m_hFntListUnderline : m_hFntList;
+				if (hFntDesired != hFntCurr) {
+					hFntCurr = hFntDesired;
+					cdc.SelectObject(hFntCurr);
+				}
+
+				::ExtTextOutW(cdc, id.rc.left, id.rc.top + iTextIndentTop,
+					ETO_CLIPPED, rcSubItemBounds, id.wsvText.data(), static_cast<UINT>(id.wsvText.size()), nullptr);
+			}
+
+			//Drawing subitem's grid lines.
+			//If the LVS_EX_GRIDLINES style is set lines are drawn automatically, but through the whole client rect.
+			if (m_dwGridWidth > 0) {
+				cdc.MoveTo(rcSubItemBounds.TopLeft());
+				cdc.LineTo(rcSubItemBounds.right, rcSubItemBounds.top);   //Top line.
+				cdc.MoveTo(rcSubItemBounds.TopLeft());
+				cdc.LineTo(rcSubItemBounds.left, rcSubItemBounds.bottom); //Left line.
+				cdc.MoveTo(rcSubItemBounds.left, rcSubItemBounds.bottom);
+				cdc.LineTo(rcSubItemBounds.BottomRight());     //Bottom line.
+				if (iSubItem == iLastVisibleCol) { //Drawing the right line only for the last visible column.
+					rcSubItemBounds.right -= 1; //To overcome a glitch with the last line disappearing if resizing a header.
+					cdc.MoveTo(rcSubItemBounds.right, rcSubItemBounds.top);
+					cdc.LineTo(rcSubItemBounds.BottomRight()); //Right line.
+				}
+			}
+		}
+
+		//Draw the focus rect (marquee), for the whole item.
+		//It's not drawn if the LVS_EX_FULLROWSELECT style is set and the item is selected.
+		if ((pDIS->itemState & ODS_FOCUS) && (!m_fFullRowSelect || !(pDIS->itemState & ODS_SELECTED))) {
+			//This is a Boolean XOR (^) function, calling this function a second time 
+			//with the same rectangle removes the rectangle from the display.
+			//Foreground and background colors must be set to the black and white respectively.
+			//When the LVS_EX_GRIDLINES style is set, the bottom focus line becomes hidden for some reason.
+			cdc.SetTextColor(RGB(0, 0, 0));
+			cdc.SetBkColor(RGB(250, 250, 250));
+			const auto rcItem = GetItemRect(iItem, LVIR_BOUNDS);
+			cdc.DrawFocusRect(&rcItem);
+		}
+	}
+	break;
+	default:
+		break;
+	}
+}
+
 bool CListEx::EditInPlaceShow(bool fShow) {
 	if (!fShow) {
 		::DestroyWindow(m_hWndEditInPlace);
@@ -2515,19 +2515,18 @@ bool CListEx::EditInPlaceShow(bool fShow) {
 		nullptr, nullptr);
 	::SetWindowSubclass(m_hWndEditInPlace, EditSubclassProc, reinterpret_cast<UINT_PTR>(this), 0);
 
-	const auto uCtrlId = static_cast<UINT>(GetDlgCtrlID());
-	auto wstrText = GetItemText(m_htiEdit.iItem, m_htiEdit.iSubItem);
-	LISTEXDATAINFO ldi { .hdr { .hwndFrom { m_hWnd }, .idFrom { uCtrlId }, .code { LISTEX_MSG_EDITBEGIN } },
+	const auto u32CtrlID = GetDlgCtrlID();
+	LISTEXDATAINFO ldi { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID }, .code { LISTEX_MSG_EDITBEGIN } },
 		.iItem { m_htiEdit.iItem }, .iSubItem { m_htiEdit.iSubItem }, .hWndEdit { m_hWndEditInPlace },
-		.pwszData { wstrText.data() } };
-	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(uCtrlId), reinterpret_cast<LPARAM>(&ldi));
+		.wstrData { GetItemText(m_htiEdit.iItem, m_htiEdit.iSubItem) } };
+	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&ldi));
 	if (!ldi.fAllowEdit) { //User explicitly declined displaying of the edit-box.
 		::DestroyWindow(m_hWndEditInPlace);
 		return false;
 	}
 
 	::SendMessageW(m_hWndEditInPlace, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFntList), FALSE);
-	::SetWindowTextW(m_hWndEditInPlace, ldi.pwszData);
+	::SetWindowTextW(m_hWndEditInPlace, ldi.wstrData.data());
 	::ShowWindow(m_hWndEditInPlace, SW_SHOW);
 	::SetFocus(m_hWndEditInPlace);
 
@@ -2561,10 +2560,10 @@ auto CListEx::GetCustomColor(int iItem, int iSubItem)const->std::optional<LISTEX
 	}
 
 	//Asking parent for color.
-	const auto iCtrlID = GetDlgCtrlID();
-	LISTEXCOLORINFO lci { .hdr { .hwndFrom { m_hWnd }, .idFrom { static_cast<UINT>(iCtrlID) },
+	const auto u32CtrlID = GetDlgCtrlID();
+	LISTEXCOLORINFO lci { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID },
 		.code { LISTEX_MSG_GETCOLOR } }, .iItem { iItem }, .iSubItem { iSubItem } };
-	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(iCtrlID), reinterpret_cast<LPARAM>(&lci));
+	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&lci));
 	if (lci.stClr.clrBk != CLR_INVALID || lci.stClr.clrText != CLR_INVALID) {
 		return lci.stClr;
 	}
@@ -2582,10 +2581,10 @@ auto CListEx::GetIcon(int iItem, int iSubItem)const->int {
 	}
 
 	//Asking parent for the icon index in image list.
-	const auto uCtrlID = static_cast<UINT>(GetDlgCtrlID());
-	LISTEXICONINFO lii { .hdr { .hwndFrom { m_hWnd }, .idFrom { uCtrlID }, .code { LISTEX_MSG_GETICON } },
+	const auto u32CtrlID = GetDlgCtrlID();
+	LISTEXICONINFO lii { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID }, .code { LISTEX_MSG_GETICON } },
 		.iItem { iItem }, .iSubItem { iSubItem } };
-	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(uCtrlID), reinterpret_cast<LPARAM>(&lii));
+	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&lii));
 	return lii.iIconIndex; //By default it's -1, meaning no icon.
 }
 
@@ -2606,10 +2605,10 @@ auto CListEx::GetTooltip(int iItem, int iSubItem)const->std::optional<LISTEXTTDA
 	}
 
 	//Asking parent for tooltip.
-	const auto iCtrlID = GetDlgCtrlID();
-	LISTEXTTINFO ltti { .hdr { .hwndFrom { m_hWnd }, .idFrom { static_cast<UINT>(iCtrlID) },
+	const auto u32CtrlID = GetDlgCtrlID();
+	LISTEXTTINFO ltti { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID },
 		.code { LISTEX_MSG_GETTOOLTIP } }, .iItem { iItem }, .iSubItem { iSubItem } };
-	if (::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(iCtrlID), reinterpret_cast<LPARAM>(&ltti));
+	if (::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&ltti));
 		ltti.stData.pwszText != nullptr) { //If tooltip text was set by the Parent.
 		return ltti.stData;
 	}
@@ -2621,18 +2620,34 @@ bool CListEx::IsWindow()const {
 	return ::IsWindow(m_hWnd);
 }
 
+void CListEx::MeasureItem(LPMEASUREITEMSTRUCT pMIS) {
+	if (!IsCreated() || pMIS->CtlID != GetDlgCtrlID())
+		return;
+
+	//Set row height according to the current font's height.
+	const auto hDC = ::GetDC(m_hWnd);
+	const auto hOldFont = ::SelectObject(hDC, m_hFntList);
+	TEXTMETRICW tm;
+	::GetTextMetricsW(hDC, &tm);
+	::SelectObject(hDC, hOldFont);
+	::ReleaseDC(m_hWnd, hDC);
+	const auto lFontHeight = tm.tmHeight + tm.tmExternalLeading + std::lround(2 * GetDPIScale());
+	pMIS->itemHeight = static_cast<UINT>((std::max)(lFontHeight, m_sizeImgSmall.cy + std::lround(2 * GetDPIScale())));
+}
+
 void CListEx::OnEditInPlaceEnterPressed() {
-	//Notifying parent window about cell's text changing.
-	const std::unique_ptr<wchar_t[]> uptrCache { new wchar_t[s_u32CacheSizeWchars] }; //Cache for the text.
-	::GetWindowTextW(m_hWndEditInPlace, uptrCache.get(), s_u32CacheSizeWchars);
-	const auto uCtrlId = static_cast<UINT>(GetDlgCtrlID());
-	const LISTEXDATAINFO ldi { .hdr { .hwndFrom { m_hWnd }, .idFrom { uCtrlId }, .code { LISTEX_MSG_SETDATA } },
+	const auto iLen = ::GetWindowTextLengthW(m_hWndEditInPlace);
+	std::wstring wstrData(iLen, L'\0');
+	::GetWindowTextW(m_hWndEditInPlace, wstrData.data(), iLen + 1);
+	const auto u32CtrlID = GetDlgCtrlID();
+	const LISTEXDATAINFO ldi { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID }, .code { LISTEX_MSG_SETDATA } },
 		.iItem { m_htiEdit.iItem }, .iSubItem { m_htiEdit.iSubItem }, .hWndEdit { m_hWndEditInPlace },
-		.pwszData { uptrCache.get() } };
-	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(uCtrlId), reinterpret_cast<LPARAM>(&ldi));
+		.wstrData { std::move(wstrData) } };
+	//Notifying parent window about cell's text changing.
+	::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&ldi));
 
 	if (!m_fVirtual) { //If it's not Virtual mode we set new text to a cell. 
-		SetItemText(m_htiEdit.iItem, m_htiEdit.iSubItem, uptrCache.get());
+		SetItemText(m_htiEdit.iItem, m_htiEdit.iSubItem, ldi.wstrData.data());
 	}
 
 	OnEditInPlaceKillFocus();
@@ -2951,6 +2966,11 @@ auto CListEx::WMCommand(const MSG& msg)->LRESULT {
 }
 
 auto CListEx::WMDestroy()->LRESULT {
+	if (m_hWndParent != nullptr) {
+		::RemoveWindowSubclass(m_hWndParent, ParentSubclassProc, reinterpret_cast<UINT_PTR>(this));
+		m_hWndParent = nullptr;
+	}
+
 	::DestroyWindow(m_hWndTTCell);
 	::DestroyWindow(m_hWndTTLink);
 	::DestroyWindow(m_hWndTTRow);
@@ -3065,10 +3085,10 @@ auto CListEx::WMLButtonUp(const MSG& msg)->LRESULT {
 			return itemData.fLink && itemData.rc == m_rcLinkCurr && itemData.rc.PtInRect(pt); }); itFind != spnItemData.end()) {
 			m_rcLinkCurr.SetRectEmpty();
 			m_fLDownAtLink = false;
-			const auto uCtrlId = static_cast<UINT>(GetDlgCtrlID());
-			const LISTEXLINKINFO lli { .hdr { .hwndFrom { m_hWnd }, .idFrom { uCtrlId }, .code { LISTEX_MSG_LINKCLICK } },
+			const auto u32CtrlID = GetDlgCtrlID();
+			const LISTEXLINKINFO lli { .hdr { .hwndFrom { m_hWnd }, .idFrom { u32CtrlID }, .code { LISTEX_MSG_LINKCLICK } },
 				.iItem { hti.iItem }, .iSubItem { hti.iSubItem }, .ptClick { pt }, .wstrLinkText { itFind->wsvLink } };
-			::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(uCtrlId), reinterpret_cast<LPARAM>(&lli));
+			::SendMessageW(::GetParent(m_hWnd), WM_NOTIFY, static_cast<WPARAM>(u32CtrlID), reinterpret_cast<LPARAM>(&lli));
 			return 0;
 		}
 	}
@@ -3086,6 +3106,7 @@ auto CListEx::WMLVMSetExtendedListViewStyle(const MSG& msg)->LRESULT {
 }
 
 auto CListEx::WMLVMSetImageList(const MSG& msg)->LRESULT {
+	const auto lRes = GDIUT::DefSubclassProc(msg);
 	if (msg.wParam == LVSIL_SMALL) {
 		m_hImgListSmall = reinterpret_cast<HIMAGELIST>(msg.lParam);
 		if (m_hImgListSmall != nullptr) {
@@ -3095,8 +3116,9 @@ auto CListEx::WMLVMSetImageList(const MSG& msg)->LRESULT {
 		else {
 			m_sizeImgSmall = { };
 		}
+		RecalcMeasure();
 	}
-	return GDIUT::DefSubclassProc(msg);
+	return lRes;
 }
 
 auto CListEx::WMMouseWheel(const MSG& msg)->LRESULT {
@@ -3397,7 +3419,7 @@ auto CListEx::WMVScroll(const MSG& msg)->LRESULT {
 }
 
 auto CListEx::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-	UINT_PTR uIDSubclass, DWORD_PTR /*dwRefData*/) -> LRESULT {
+	UINT_PTR uIDSubclass, [[maybe_unused]] DWORD_PTR dwRefData) -> LRESULT {
 	if (uMsg == WM_NCDESTROY) {
 		::RemoveWindowSubclass(hWnd, SubclassProc, uIDSubclass);
 	}
@@ -3407,7 +3429,7 @@ auto CListEx::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
 }
 
 auto CListEx::EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-	UINT_PTR uIdSubclass, DWORD_PTR /*dwRefData*/)->LRESULT {
+	UINT_PTR uIdSubclass, [[maybe_unused]] DWORD_PTR dwRefData)->LRESULT {
 	switch (uMsg) {
 	case WM_GETDLGCODE:
 		return DLGC_WANTALLKEYS;
@@ -3419,6 +3441,39 @@ auto CListEx::EditSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 		break;
 	case WM_NCDESTROY:
 		::RemoveWindowSubclass(hWnd, EditSubclassProc, uIdSubclass);
+		break;
+	default:
+		break;
+	}
+
+	return ::DefSubclassProc(hWnd, uMsg, wParam, lParam);
+}
+
+auto CListEx::ParentSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
+	UINT_PTR uIDSubclass, [[maybe_unused]] DWORD_PTR dwRefData)->LRESULT {
+	const auto pListEx = reinterpret_cast<CListEx*>(uIDSubclass);
+
+	switch (uMsg) {
+	case WM_DRAWITEM: {
+		if (const auto pDIS = reinterpret_cast<LPDRAWITEMSTRUCT>(lParam);
+			pDIS != nullptr && pDIS->hwndItem == pListEx->m_hWnd) {
+			pListEx->DrawItem(pDIS);
+			return TRUE;
+		}
+		break;
+	}
+	case WM_MEASUREITEM: {
+		if (const auto pMIS = reinterpret_cast<LPMEASUREITEMSTRUCT>(lParam);
+			pMIS != nullptr && pMIS->CtlType == ODT_LISTVIEW
+			&& pMIS->CtlID == pListEx->GetDlgCtrlID()) {
+			pListEx->MeasureItem(pMIS);
+			return TRUE;
+		}
+		break;
+	}
+	case WM_NCDESTROY:
+		::RemoveWindowSubclass(hWnd, ParentSubclassProc, uIDSubclass);
+		pListEx->m_hWndParent = nullptr;
 		break;
 	default:
 		break;
