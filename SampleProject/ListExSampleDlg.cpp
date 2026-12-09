@@ -17,13 +17,9 @@ BEGIN_MESSAGE_MAP(CListExSampleDlg, CDialogEx)
 	ON_MESSAGE(WM_DPICHANGED, &CListExSampleDlg::OnDPIChanged)
 	ON_MESSAGE(WM_GETDPISCALEDSIZE, &CListExSampleDlg::OnGetDPIScaledSize)
 	ON_WM_PAINT()
-	ON_WM_QUERYDRAGICON()
 	ON_NOTIFY(LVN_GETDISPINFOW, IDC_LISTEX, &CListExSampleDlg::OnListGetDispInfo)
 	ON_NOTIFY(NM_CLICK, IDC_LISTEX, &CListExSampleDlg::OnListLClick)
 	ON_NOTIFY(LISTEX_MSG_EDITBEGIN, IDC_LISTEX, &CListExSampleDlg::OnListEditBegin)
-	ON_NOTIFY(LISTEX_MSG_GETCOLOR, IDC_LISTEX, &CListExSampleDlg::OnListGetColor)
-	ON_NOTIFY(LISTEX_MSG_GETICON, IDC_LISTEX, &CListExSampleDlg::OnListGetIcon)
-	ON_NOTIFY(LISTEX_MSG_GETTOOLTIP, IDC_LISTEX, &CListExSampleDlg::OnListGetToolTip)
 	ON_NOTIFY(LISTEX_MSG_HDRICONCLICK, IDC_LISTEX, &CListExSampleDlg::OnListHdrIconClick)
 	ON_NOTIFY(LISTEX_MSG_HDRRBTNUP, IDC_LISTEX, &CListExSampleDlg::OnListHdrRClick)
 	ON_NOTIFY(LISTEX_MSG_LINKCLICK, IDC_LISTEX, &CListExSampleDlg::OnListLinkClick)
@@ -36,6 +32,25 @@ CListExSampleDlg::CListExSampleDlg(CWnd* pParent /*=nullptr*/) : CDialogEx(IDD_L
 
 void CListExSampleDlg::DoDataExchange(CDataExchange* pDX) {
 	CDialogEx::DoDataExchange(pDX);
+}
+
+BOOL CListExSampleDlg::OnCommand(WPARAM wParam, LPARAM lParam) {
+	const auto wMenuID = LOWORD(wParam);
+	if (wMenuID < IDC_LIST_MENU_HDR_BEGIN || wMenuID > IDC_LIST_MENU_HDR_BEGIN + g_iColumns)
+		return CDialogEx::OnCommand(wParam, lParam);
+
+	const auto uState = m_menuHdr.GetMenuState(wMenuID, MF_BYCOMMAND);
+
+	if (uState & MF_CHECKED) {
+		m_menuHdr.CheckMenuItem(wMenuID, MF_UNCHECKED | MF_BYCOMMAND);
+		m_MyList.HideColumn(wMenuID - IDC_LIST_MENU_HDR_BEGIN, true);
+	}
+	else {
+		m_menuHdr.CheckMenuItem(wMenuID, MF_CHECKED | MF_BYCOMMAND);
+		m_MyList.HideColumn(wMenuID - IDC_LIST_MENU_HDR_BEGIN, false);
+	}
+
+	return CDialogEx::OnCommand(wParam, lParam);
 }
 
 auto CListExSampleDlg::OnDPIChanged([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)->LRESULT {
@@ -71,6 +86,7 @@ BOOL CListExSampleDlg::OnInitDialog() {
 	lcs.flSizeFontList = 10;
 	lcs.flSizeFontHdr = 10;
 	lcs.fLinks = true;
+	lcs.pVirtual = this;
 	//lcs.dwGridWidth = 0;
 	//lcs.fEditSingleClick = true;
 	//lcs.fHighLatency = true;
@@ -151,66 +167,51 @@ BOOL CListExSampleDlg::OnInitDialog() {
 	return TRUE;
 }
 
-void CListExSampleDlg::OnPaint() {
-	if (IsIconic()) {
-		CPaintDC dc(this); // device context for painting
+auto CListExSampleDlg::OnListExGetColors([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<LISTEXCOLOR> {
+	//Virtual data colors.
+	if (iItem < 0 || iSubItem < 0 || iItem >= g_iDataSize)
+		return std::nullopt;
 
-		SendMessageW(WM_ICONERASEBKGND, reinterpret_cast<WPARAM>(dc.GetSafeHdc()), 0);
-
-		// Center icon in client rectangle
-		const auto cxIcon = GetSystemMetrics(SM_CXICON);
-		const auto cyIcon = GetSystemMetrics(SM_CYICON);
-		CRect rect;
-		GetClientRect(&rect);
-		const auto x = (rect.Width() - cxIcon + 1) / 2;
-		const auto y = (rect.Height() - cyIcon + 1) / 2;
-
-		// Draw the icon
-		dc.DrawIcon(x, y, m_hIcon);
+	if (m_vecData.at(iItem).fToolTip && iSubItem == 0) {
+		return LISTEXCOLOR { .clrBk { RGB(240, 240, 0) } }; //Yellow Bk for cells with tooltip for 0 column only.
 	}
-	else {
-		CDialogEx::OnPaint();
+
+	if (iSubItem == 1) { //Column number 1 (for all rows) colored to RGB(0, 220, 220).
+		return LISTEXCOLOR { .clrBk { RGB(0, 220, 220) }, .clrText { RGB(0, 0, 0) } };
 	}
+
+	if (m_vecData.at(iItem).fColor) {
+		return m_vecData[iItem].clr;
+	}
+
+	return std::nullopt;
 }
 
-HCURSOR CListExSampleDlg::OnQueryDragIcon() {
-	return static_cast<HCURSOR>(m_hIcon);
-}
+auto CListExSampleDlg::OnListExGetIcon([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<int> {
+	//Virtual data icons.
+	if (iItem < 0 || iSubItem < 0)
+		return std::nullopt;
 
-BOOL CListExSampleDlg::OnCommand(WPARAM wParam, LPARAM lParam) {
-	const auto wMenuID = LOWORD(wParam);
-	if (wMenuID < IDC_LIST_MENU_HDR_BEGIN || wMenuID > IDC_LIST_MENU_HDR_BEGIN + g_iColumns)
-		return CDialogEx::OnCommand(wParam, lParam);
-
-	const auto uState = m_menuHdr.GetMenuState(wMenuID, MF_BYCOMMAND);
-
-	if (uState & MF_CHECKED) {
-		m_menuHdr.CheckMenuItem(wMenuID, MF_UNCHECKED | MF_BYCOMMAND);
-		m_MyList.HideColumn(wMenuID - IDC_LIST_MENU_HDR_BEGIN, true);
-	}
-	else {
-		m_menuHdr.CheckMenuItem(wMenuID, MF_CHECKED | MF_BYCOMMAND);
-		m_MyList.HideColumn(wMenuID - IDC_LIST_MENU_HDR_BEGIN, false);
+	const auto index = iItem < g_iDataSize ? iItem : 1;
+	if (m_vecData.at(static_cast<std::size_t>(index)).fIcon && (iSubItem == 0 || iSubItem == 1)) {
+		return 0; //Icon index in the list's image list.
 	}
 
-	return CDialogEx::OnCommand(wParam, lParam);
+	return std::nullopt;
 }
 
-BOOL CListExSampleDlg::OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) {
-	const auto pNMI = reinterpret_cast<LPNMITEMACTIVATE>(lParam);
+auto CListExSampleDlg::OnListExGetTooltips([[maybe_unused]] HWND hWnd, int iItem, int iSubItem)->std::optional<LISTEXTOOLTIPS> {
+	//Virtual data tooltips.
+	if (iItem < 0 || iSubItem != 0 || iItem >= g_iDataSize)
+		return std::nullopt;
 
-	if (pNMI->hdr.idFrom == IDC_LISTEX) {
-		switch (pNMI->hdr.code) {
-		case LVN_COLUMNCLICK:
-			SortVecData();
-			return TRUE; //Disable further message processing.
-		}
+	if (m_vecData[static_cast<std::size_t>(iItem)].fToolTip) {
+		static constexpr const wchar_t* ttData[2] { L"Cell tooltip text...", L"Caption of the cell tooltip:" };
+		return LISTEXTOOLTIPS { .wsvText { ttData[0] }, .wsvCaption { ttData[1] } };
 	}
 
-	return CDialogEx::OnNotify(wParam, lParam, pResult);
+	return std::nullopt;
 }
-
-void CListExSampleDlg::OnOK() { }
 
 void CListExSampleDlg::OnListEditBegin(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	const auto pLDI = reinterpret_cast<PLISTEXDATAINFO>(pNMHDR);
@@ -235,62 +236,6 @@ void CListExSampleDlg::OnListGetDispInfo(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 	case 2:
 		pItem->pszText = m_vecData[static_cast<std::size_t>(iItem)].wstr2.data();
 		break;
-	}
-}
-
-void CListExSampleDlg::OnListGetColor(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	//Virtual data colors.
-	const auto pLCI = reinterpret_cast<PLISTEXCOLORINFO>(pNMHDR);
-	if (pLCI->iItem < 0 || pLCI->iSubItem < 0)
-		return;
-
-	if (pLCI->iItem >= g_iDataSize)
-		return;
-
-	const auto sItem = static_cast<std::size_t>(pLCI->iItem);
-	const auto sSubItem = pLCI->iSubItem;
-
-	if (m_vecData.at(sItem).fToolTip && sSubItem == 0) {
-		pLCI->stClr = { RGB(240, 240, 0) }; //Yellow Bk for cells with tooltip for 0 column only.
-		return;
-	}
-
-	if (sSubItem == 1) { //Column number 1 (for all rows) colored to RGB(0, 220, 220).
-		pLCI->stClr = { RGB(0, 220, 220), RGB(0, 0, 0) };
-		return;
-	}
-
-	if (m_vecData.at(sItem).fColor) {
-		pLCI->stClr = m_vecData[sItem].clr;
-		return;
-	}
-}
-
-void CListExSampleDlg::OnListGetIcon(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	//Virtual data icons.
-	const auto pLII = reinterpret_cast<PLISTEXICONINFO>(pNMHDR);
-	if (pLII->iItem < 0 || pLII->iSubItem < 0)
-		return;
-
-	const auto index = pLII->iItem < g_iDataSize ? pLII->iItem : 1;
-	if (m_vecData.at(static_cast<std::size_t>(index)).fIcon && (pLII->iSubItem == 0 || pLII->iSubItem == 1)) {
-		pLII->iIconIndex = 0; //Icon index in the list's image list.
-		return;
-	}
-}
-
-void CListExSampleDlg::OnListGetToolTip(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
-	//Virtual data tooltips.
-	const auto pTTI = reinterpret_cast<PLISTEXTTINFO>(pNMHDR);
-	const auto iItem = pTTI->iItem;
-	if (iItem < 0 || pTTI->iSubItem != 0 || iItem >= g_iDataSize)
-		return;
-
-	if (m_vecData[static_cast<std::size_t>(iItem)].fToolTip) {
-		static constexpr const wchar_t* ttData[2] { L"Cell tooltip text...", L"Caption of the cell tooltip:" };
-		pTTI->stData.pwszText = ttData[0];
-		pTTI->stData.pwszCaption = ttData[1];
-		return;
 	}
 }
 
@@ -332,6 +277,44 @@ void CListExSampleDlg::OnListSetData(NMHDR* pNMHDR, LRESULT* /*pResult*/) {
 		break;
 	default:
 		break;
+	}
+}
+
+BOOL CListExSampleDlg::OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* pResult) {
+	const auto pNMI = reinterpret_cast<LPNMITEMACTIVATE>(lParam);
+
+	if (pNMI->hdr.idFrom == IDC_LISTEX) {
+		switch (pNMI->hdr.code) {
+		case LVN_COLUMNCLICK:
+			SortVecData();
+			return TRUE; //Disable further message processing.
+		}
+	}
+
+	return CDialogEx::OnNotify(wParam, lParam, pResult);
+}
+
+void CListExSampleDlg::OnOK() { }
+
+void CListExSampleDlg::OnPaint() {
+	if (IsIconic()) {
+		CPaintDC dc(this); // device context for painting
+
+		SendMessageW(WM_ICONERASEBKGND, reinterpret_cast<WPARAM>(dc.GetSafeHdc()), 0);
+
+		// Center icon in client rectangle
+		const auto cxIcon = GetSystemMetrics(SM_CXICON);
+		const auto cyIcon = GetSystemMetrics(SM_CYICON);
+		CRect rect;
+		GetClientRect(&rect);
+		const auto x = (rect.Width() - cxIcon + 1) / 2;
+		const auto y = (rect.Height() - cyIcon + 1) / 2;
+
+		// Draw the icon
+		dc.DrawIcon(x, y, m_hIcon);
+	}
+	else {
+		CDialogEx::OnPaint();
 	}
 }
 

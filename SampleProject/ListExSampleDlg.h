@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 #include <afxcontrolbars.h>
@@ -16,7 +17,7 @@ struct VIRTLISTDATA {
 	LISTEXCOLOR clr { };     //Row color.
 };
 
-class CListExSampleDlg : public CDialogEx {
+class CListExSampleDlg : public CDialogEx, LISTEX::IListExVirtual {
 public:
 	CListExSampleDlg(CWnd* pParent = nullptr);
 protected:
@@ -28,12 +29,11 @@ protected:
 	afx_msg void OnPaint();
 	virtual BOOL OnCommand(WPARAM wParam, LPARAM lParam);
 	virtual void OnOK();
-	afx_msg HCURSOR OnQueryDragIcon();
+	auto OnListExGetColors(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEXCOLOR> override;
+	auto OnListExGetIcon(HWND hWnd, int iItem, int iSubItem) -> std::optional<int> override;
+	auto OnListExGetTooltips(HWND hWnd, int iItem, int iSubItem) -> std::optional<LISTEXTOOLTIPS>;
 	afx_msg void OnListEditBegin(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetColor(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetIcon(NMHDR* pNMHDR, LRESULT* pResult);
-	afx_msg void OnListGetToolTip(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListHdrIconClick(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListHdrRClick(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnListLinkClick(NMHDR* pNMHDR, LRESULT* pResult);
