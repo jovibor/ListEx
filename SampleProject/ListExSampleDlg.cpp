@@ -107,14 +107,14 @@ BOOL CListExSampleDlg::OnInitDialog() {
 	for (int i = 1; i < g_iColumns; ++i) {
 		const auto wstrName = std::wstring(L"Test column ") + std::to_wstring(i);
 		m_MyList.InsertColumn(i, wstrName.data(), LVCFMT_CENTER, 170, -1, LVCFMT_CENTER, true);
-		m_MyList.SetHdrColumnColor(i, RGB(200, 200, 200));
+		m_MyList.SetHeaderColor(i, LISTEX::LISTEXCOLOR { .clrBk { RGB(200, 200, 200) } });
 		m_menuHdr.AppendMenuW(MF_STRING, IDC_LIST_MENU_HDR_BEGIN + i, wstrName.data());
 		m_menuHdr.CheckMenuItem(IDC_LIST_MENU_HDR_BEGIN + i, MF_CHECKED | MF_BYCOMMAND);
 	}
 
-	m_MyList.SetHdrColumnColor(0, RGB(70, 70, 70));
-	//	m_MyList.SetHdrColumnColor(1, RGB(125, 125, 125));
-	//	m_MyList.SetHdrColumnColor(2, RGB(200, 200, 200));
+	m_MyList.SetHeaderColor(0, LISTEX::LISTEXCOLOR { .clrBk { RGB(70, 70, 70) } });
+	//	m_MyList.SetHeaderColor(1, RGB(125, 125, 125));
+	//	m_MyList.SetHeaderColor(2, RGB(200, 200, 200));
 	//	m_myList->SetColumnSortMode(0, false);
 
 	//For Virtual list.
@@ -156,11 +156,11 @@ BOOL CListExSampleDlg::OnInitDialog() {
 	m_stImgList.Create(16, 16, ILC_COLOR | ILC_MASK, 0, 1);
 	m_stImgList.Add(static_cast<HICON>(LoadImageW(AfxGetInstanceHandle(), MAKEINTRESOURCEW(IDI_TEST),
 		IMAGE_ICON, 0, 0, LR_DEFAULTCOLOR)));
-	m_MyList.SetImageList(m_stImgList.m_hImageList, LVSIL_SMALL);
-	m_MyList.SetHdrImageList(m_stImgList);
+	m_MyList.SetImageList(m_stImgList.m_hImageList);
+	m_MyList.SetHeaderImageList(m_stImgList);
 
 	LISTEXHDRICON stHdrIcon { .pt { .x = 4, .y = 4 }, .iIndex = 0 };
-	m_MyList.SetHdrColumnIcon(0, stHdrIcon);
+	m_MyList.SetHeaderIcon(0, stHdrIcon);
 
 	GetDynamicLayout()->SetMinSize({ 0, 0 });
 

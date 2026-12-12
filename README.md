@@ -29,13 +29,15 @@
   * [InsertItem](#insertitem)
   * [HideColumn](#hidecolumn)
   * [SetColors](#setcolors)
+  * [SetColumnDataAlign](#setcolumndataalign)
   * [SetColumnEditable](#setcolumneditable)
   * [SetColumnSortMode](#setcolumnsortmode)
-  * [SetHdrColumnColor](#sethdrcolumncolor)
-  * [SetHdrColumnIcon](#sethdrcolumnicon)
-  * [SetHdrHeight](#sethdrheight)
+  * [SetHeaderColor](#setheadercolor)
+  * [SetHeaderIcon](#setheadericon)
+  * [SetHeaderHeight](#setheaderheight)
   * [SetSortable](#setsortable)
   * [SetVirtual](#setvirtual)
+  * [SortColumn](#sortcolumn)
   * [ResetSort](#resetsort)
 * [Notification Messages](#notification-messages)
   * [LISTEX_MSG_EDITBEGIN](#listex_msg_editbegin)
@@ -78,8 +80,7 @@ LISTEX::CListEx m_myList;
 ## Creating
 
 ### Manually
-[`Create`](#create) is the main method to create a **CListEx** control, taking a [`LISTEXCREATE`](#listexcreate) structure as its argument. `CListEx` automatically subclasses the parent window to handle owner-draw (`WM_DRAWITEM` and `WM_MEASUREITEM`) messages internally—no message forwarding from the parent window is required.
-
+[`Create`](#create) is the main method to create a **CListEx** control, taking a [`LISTEXCREATE`](#listexcreate) structure as its argument. `CListEx` automatically subclasses the parent window to handle owner-draw (`WM_DRAWITEM` and `WM_MEASUREITEM`) messages internally - no message forwarding from the parent window is required.
 ```cpp
 LISTEX::LISTEXCREATE lc {
     .hWndParent = hWndParent,
@@ -140,7 +141,7 @@ By default, **CListEx** is read-only. To allow in-place cell editing, call [`Set
 ---
 
 ## Data Alignment
-Unlike a standard Win32 ListView—which forces the header and cell data to share the same alignment—**CListEx** lets you set them independently via the `iDataAlign` parameter in [`InsertColumn`](#insertcolumn) (or `GetHeaderCtrl().SetColumnDataAlign()`).
+Unlike a standard Win32 ListView - which forces the header and cell data to share the same alignment - **CListEx** lets you set them independently via the `iDataAlign` parameter in [`InsertColumn`](#insertcolumn) or by calling [`SetColumnDataAlign`](#setcolumndataalign).
 
 ---
 
@@ -264,7 +265,7 @@ struct LISTEXHDRICON {
     bool  fClickable { true }; //Send LISTEX_MSG_HDRICONCLICK when clicked.
 };
 ```
-Configures an icon displayed inside a column header via [`SetHdrColumnIcon`](#sethdrcolumnicon).
+Configures an icon displayed inside a column header via [`SetHeaderIcon`](#setheadericon).
 
 ---
 
@@ -293,18 +294,18 @@ Inserts a new column at `iColumn` and returns its index (or `-1` on failure). Th
 
 ### InsertItem
 ```cpp
-auto InsertItem(int iItem, LPCWSTR pwszName)const -> int;
-auto InsertItem(int iItem, LPCWSTR pwszName, int iImage)const -> int;
-auto InsertItem(UINT uMask, int iItem, LPCWSTR pwszName, UINT uState, UINT uStateMask, int iImage, LPARAM lParam)const -> int;
-auto InsertItem(const LVITEMW* pItem)const -> int;
+auto InsertItem(int iItem, LPCWSTR pwszName) -> int;
+auto InsertItem(int iItem, LPCWSTR pwszName, int iImage) -> int;
+auto InsertItem(UINT uMask, int iItem, LPCWSTR pwszName, UINT uState, UINT uStateMask, int iImage, LPARAM lParam) -> int;
+auto InsertItem(const LVITEMW* pItem) -> int;
 ```
 Inserts a new row at `iItem` and returns its index (or `-1` on failure).
 
 ### HideColumn
 ```cpp
-void HideColumn(int iIndex, bool fHide);
+void HideColumn(int iColumn, bool fHide);
 ```
-Hides (`true`) or restores (`false`) the column at `iIndex` while preserving its logical width across DPI changes and column drag-reordering.
+Hides (`true`) or restores (`false`) `iColumn` while preserving its logical width across DPI changes and column drag-reordering. Use `IsColumnHidden` and `GetHiddenColumnCount` to query hidden state.
 
 ### SetColors
 ```cpp
@@ -312,39 +313,45 @@ void SetColors(const LISTEXCOLORS& lcs);
 ```
 Applies a new [`LISTEXCOLORS`](#listexcolors) palette to the list body, grid lines, tooltips, and header, then redraws the control.
 
+### SetColumnDataAlign
+```cpp
+void SetColumnDataAlign(int iColumn, int iAlign);
+```
+Sets cell text alignment (`LVCFMT_LEFT`, `LVCFMT_CENTER`, or `LVCFMT_RIGHT`) for `iColumn` independently of the header text alignment. Use `GetColumnDataAlign` to query the current alignment.
+
 ### SetColumnEditable
 ```cpp
 void SetColumnEditable(int iColumn, bool fEditable);
 ```
-Enables or disables in-place cell editing for `iColumn`.
+Enables or disables in-place cell editing for `iColumn`. Use `IsColumnEditable` to query editability.
 
 ### SetColumnSortMode
 ```cpp
 void SetColumnSortMode(int iColumn, bool fSortable, EListExSortMode eSortMode = EListExSortMode::SORT_LEX);
 ```
-Configures per-column sortability and overrides the default [`EListExSortMode`](#elistexsortmode) for `iColumn`.
+Configures per-column sortability and overrides the default [`EListExSortMode`](#elistexsortmode) for `iColumn`. Use `IsColumnSortable` and `GetColumnSortMode` to query these settings.
 
-### SetHdrColumnColor
+### SetHeaderColor
 ```cpp
-void SetHdrColumnColor(int iColumn, COLORREF clrBk, COLORREF clrText = CLR_INVALID);
+void SetHeaderColor(int iColumn, LISTEXCOLOR clr);
 ```
-Sets custom background and text colors for a specific header column.
+Sets custom background and text colors for a specific header column using [`LISTEXCOLOR`](#listexcolor).
 
-### SetHdrColumnIcon
+### SetHeaderIcon
 ```cpp
-void SetHdrColumnIcon(int iColumn, const LISTEXHDRICON& stIcon);
+void SetHeaderIcon(int iColumn, const LISTEXHDRICON& hi);
 ```
-Sets an icon from the header's image list (`SetHdrImageList`) on `iColumn`:
+Sets an icon from the header's image list (`SetHeaderImageList`) on `iColumn`:
 ```cpp
-m_myList.SetHdrColumnIcon(0, { .pt = { 4, 4 }, .iIndex = 0, .fClickable = true });
+m_myList.SetHeaderIcon(0, { .pt = { 4, 4 }, .iIndex = 0, .fClickable = true });
 ```
 To remove an icon from a column, pass `.iIndex = -1`. When `fClickable` is `true`, clicking the icon sends [`LISTEX_MSG_HDRICONCLICK`](#listex_msg_hdriconclick).
 
-### SetHdrHeight
+### SetHeaderHeight
 ```cpp
-void SetHdrHeight(DWORD dwHeight);
+void SetHeaderHeight(DWORD dwHeight);
 ```
-Sets the header height in pixels and updates the list layout.
+Sets the header height in pixels and updates the list layout. Use `GetHeaderHeight` to query the current height.
 
 ### SetSortable
 ```cpp
@@ -359,6 +366,12 @@ void SetSortable(bool fSortable, PFNLVCOMPARE pfnCompare = nullptr, EListExSortM
 void SetVirtual(IListExVirtual* pVirtual);
 ```
 Attaches or detaches (`nullptr`) an [`IListExVirtual`](#virtual-data-provider-ilistexvirtual) provider and redraws the control.
+
+### SortColumn
+```cpp
+void SortColumn(int iColumn, bool fAscending);
+```
+Programmatically sorts `iColumn` in the specified direction (`fAscending`) and updates the header sort arrow. Use `GetSortColumn` and `GetSortAscending` to query the current sort state.
 
 ### ResetSort
 ```cpp
