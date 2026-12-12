@@ -357,7 +357,7 @@ Sets the header height in pixels and updates the list layout. Use `GetHeaderHeig
 ```cpp
 void SetSortable(bool fSortable, PFNLVCOMPARE pfnCompare = nullptr, EListExSortMode eSortMode = EListExSortMode::SORT_LEX);
 ```
-* `fSortable`: Enables or disables header-click sorting.
+* `fSortable`: Enables or disables header-click sorting. Use `IsSortable` to query whether sorting is currently enabled.
 * `pfnCompare`: Optional custom comparison callback with signature `int CALLBACK CompareFunc(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)`. When `nullptr`, **CListEx** uses its built-in comparator (`DefCompareFunc`).
 * `eSortMode`: Default sorting mode (`SORT_LEX` or `SORT_NUMERIC`).
 

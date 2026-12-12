@@ -457,7 +457,8 @@ namespace LISTEX {
 		void HideColumn(int iColumn, bool fHide);
 		[[nodiscard]] bool IsEditable(int iColumn)const;
 		[[nodiscard]] bool IsHidden(int iColumn)const; //Column index.
-		[[nodiscard]] bool IsSortable(int iColumn)const;
+		[[nodiscard]] bool IsSortable()const;            //Is list sortable or not.
+		[[nodiscard]] bool IsSortable(int iColumn)const; //Is column sortable or not.
 		void OnEndDrag(int iItem, int iNewOrder);
 		void OnInsertColumn(int iNewIndex);
 		void RedrawWindow()const;
@@ -547,7 +548,7 @@ namespace LISTEX {
 		int  m_iHoverItem { -1 };
 		int m_iLastVisibleCol { -1 };
 		float m_flDPIScale { 1.0F };
-		bool m_fSortable { false }; //List-is-sortable global flog. Need to draw sortable triangle or not?
+		bool m_fSortable { false }; //List-is-sortable global flog. Needed to draw sortable triangle.
 		bool m_fSortAscending { };  //Sorting type.
 		bool m_fLMousePressed { };
 		bool m_fMouseTracked { false };
@@ -679,6 +680,10 @@ bool CListExHdr::IsEditable(int iColumn)const {
 
 bool CListExHdr::IsHidden(int iColumn)const {
 	return IsHiddenID(ColumnIndexToID(iColumn));
+}
+
+bool CListExHdr::IsSortable()const {
+	return m_fSortable;
 }
 
 bool CListExHdr::IsSortable(int iColumn)const {
@@ -1449,6 +1454,7 @@ namespace LISTEX {
 		[[nodiscard]] bool IsColumnEditable(int iColumn)const;
 		[[nodiscard]] bool IsColumnHidden(int iColumn)const;
 		[[nodiscard]] bool IsColumnSortable(int iColumn)const;
+		[[nodiscard]] bool IsSortable()const;
 		[[nodiscard]] auto MapIndexToID(UINT uIndex)const -> UINT;
 		[[nodiscard]] auto MapIDToIndex(UINT uID)const -> UINT;
 		void RedrawWindow()const;
@@ -1580,7 +1586,6 @@ namespace LISTEX {
 		EListExSortMode m_eDefSortMode { EListExSortMode::SORT_LEX }; //Default sorting mode.
 		bool m_fCreated { false };         //Is created.
 		bool m_fHighLatency { false };     //High latency flag.
-		bool m_fSortable { false };        //Is list sortable.
 		bool m_fLinks { false };           //Enable links support.
 		bool m_fLinkUnderline { false };   //Links are displayed underlined or not.
 		bool m_fLinkTooltip { false };     //Show links toolips.
@@ -1683,7 +1688,6 @@ bool CListEx::Create(const LISTEXCREATE& lc) {
 	}
 
 	m_pVirtual = lc.pVirtual;
-	m_fSortable = lc.fSortable;
 	m_fLinks = lc.fLinks;
 	m_fLinkUnderline = lc.fLinkUnderline;
 	m_fLinkTooltip = lc.fLinkTooltip;
@@ -2123,6 +2127,13 @@ bool CListEx::IsColumnSortable(int iColumn)const {
 	return GetHeaderCtrl().IsSortable(iColumn);
 }
 
+bool CListEx::IsSortable()const {
+	assert(IsCreated());
+	if (!IsCreated()) { return false; }
+
+	return GetHeaderCtrl().IsSortable();
+}
+
 bool CListEx::IsCreated()const {
 	return m_fCreated;
 }
@@ -2365,7 +2376,6 @@ void CListEx::SetSortable(bool fSortable, PFNLVCOMPARE pfnCompare, EListExSortMo
 	assert(IsCreated());
 	if (!IsCreated()) { return; }
 
-	m_fSortable = fSortable;
 	m_pfnCompare = pfnCompare;
 	m_eDefSortMode = eSortMode;
 
@@ -2396,7 +2406,7 @@ bool CListEx::ShowWindow(int iCmdShow) {
 
 void CListEx::SortColumn(int iColumn, bool fAscending) {
 	assert(IsCreated());
-	if (!IsCreated() || !m_fSortable) {
+	if (!IsCreated() || !IsSortable()) {
 		return;
 	}
 
@@ -3338,7 +3348,7 @@ auto CListEx::WMNotify(const MSG& msg)->LRESULT {
 		}
 		case HDN_ITEMCLICKA:
 		case HDN_ITEMCLICKW:
-			if (m_fSortable) {
+			if (IsSortable()) {
 				GetHeaderCtrl().SortColumn(pNMLV->iItem);
 
 				if (!m_fOwnerData) {
